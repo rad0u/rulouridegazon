@@ -62,9 +62,17 @@ function DesenParcela({ grup }: { grup: GrupParcela }) {
   const xScara = desen.x0;
   const yScara = desen.yJos + u * 0.5;
   const fontSize = u * 3.2;
+  const idHasura = `hc-${grup.cheie.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const tileHasura = u * 1.6;
 
   return (
     <svg viewBox={desen.viewBox} className="mv-svg" role="img" aria-label={`Parcela ${grup.nume}`} preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <pattern id={idHasura} patternUnits="userSpaceOnUse" width={tileHasura} height={tileHasura} patternTransform="rotate(45)">
+          <rect width={tileHasura} height={tileHasura} fill={PORTOCALIU} fillOpacity={0.28} />
+          <line x1={0} y1={0} x2={0} y2={tileHasura} stroke={PORTOCALIU_MARGINE} strokeWidth={tileHasura * 0.26} />
+        </pattern>
+      </defs>
       {grup.poligonParcela && (
         <path d={desen.cale(grup.poligonParcela)} fill={GRI} stroke={GRI_MARGINE} strokeWidth={1.4} vectorEffect="non-scaling-stroke" fillRule="evenodd" />
       )}
@@ -72,7 +80,7 @@ function DesenParcela({ grup }: { grup: GrupParcela }) {
         <path key={i} d={desen.cale(p)} fill={VERDE} stroke={VERDE_MARGINE} strokeWidth={1.2} vectorEffect="non-scaling-stroke" fillRule="evenodd" />
       ))}
       {grup.poligoaneCalamitate.map((p, i) => (
-        <path key={`c${i}`} d={desen.cale(p)} fill={PORTOCALIU} stroke={PORTOCALIU_MARGINE} strokeWidth={1.2} vectorEffect="non-scaling-stroke" fillRule="evenodd" />
+        <path key={`c${i}`} d={desen.cale(p)} fill={`url(#${idHasura})`} stroke={PORTOCALIU_MARGINE} strokeWidth={1.6} vectorEffect="non-scaling-stroke" fillRule="evenodd" />
       ))}
       {/* bară de scară */}
       <g>
@@ -285,7 +293,13 @@ export default function RaportMasaVerde({
               </div>
               {g.calamitateMp > 0 && (
                 <div className="mv-leg-rand">
-                  <span className="mv-leg-patrat" style={{ background: PORTOCALIU, borderColor: PORTOCALIU_MARGINE }} />
+                  <span
+                    className="mv-leg-patrat"
+                    style={{
+                      background: `repeating-linear-gradient(45deg, ${PORTOCALIU_MARGINE} 0, ${PORTOCALIU_MARGINE} 2px, ${PORTOCALIU}66 2px, ${PORTOCALIU}66 5px)`,
+                      borderColor: PORTOCALIU_MARGINE,
+                    }}
+                  />
                   <div>
                     <div className="mv-leg-eticheta">Zone calamitate (scăzute)</div>
                     <div className="mv-leg-valoare">{formatMp(g.calamitateMp)} mp</div>
@@ -356,7 +370,7 @@ export const STIL_RAPORT_MASA_VERDE = `
   .raport-mv .mv-leg-valoare { font-size: 14pt; font-weight: bold; }
   .raport-mv .mv-leg-mic { font-size: 8.5pt; color: #444; }
   .raport-mv .mv-avert { color: #c00000; font-weight: bold; }
-  .raport-mv svg path, .raport-mv svg line, .raport-mv svg text { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .raport-mv svg path, .raport-mv svg line, .raport-mv svg text, .raport-mv svg rect { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   @media print {
     @page { size: A4 portrait; margin: 10mm; }
     body { background: #fff !important; }

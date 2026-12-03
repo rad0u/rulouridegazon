@@ -2810,3 +2810,8 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
   se actualizează ciclul curent (și se șterge nota „dată aproximativă") sau se creează unul, dacă
   parcela nu are. Editabil doar de admin general (la fel ca restul descrierii și ca RLS-ul pe cicluri);
   adminul de fermă îl vede.
+
+## 2026-12-03 — Zone calamitate hașurate în raportul de masă verde
+- `components/RaportMasaVerde.tsx`: zonele `tip='calamitat'` se desenează acum cu **hașură diagonală portocalie** (pattern SVG `url(#hc-...)`, rotit 45°) în loc de umplere plină, ca să se vadă clar că sunt zone afectate din interiorul conturului verde. Legenda „Zone calamitate" folosește același model (repeating-linear-gradient). `print-color-adjust` extins pe `svg rect` pentru fidelitate la tipărire.
+- Context: inventarul Săbăreni 03.12 (p10 71.777 + „p10 cont" 7.581 = 79.368 mp masă verde; p10.1 567 + p10.2 495 = 1.062 mp calamitate, 100% în interiorul p10). Modelul de date (tip 'calamitat', scăderea din masa verde, gruparea + cauze) era deja construit (30.10 / 22.11); lipsea doar randarea hașurată.
+- Convenție import (reamintire): zonele calamitate se recunosc automat doar dacă sunt numite „parcelă + cauză" (ex. „10 uscat", „10 inundat"). Numite fără cuvânt-cauză (ex. „p10.1") → se setează manual Tip=„Zonă calamitată" + cauza în ecranul de import.
