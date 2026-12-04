@@ -38,6 +38,7 @@ export default function FermaTarlaScreen({ fermaId }: FermaTarlaScreenProps) {
   const { role, loading: roleLoading } = useUserRole();
   const [ferma, setFerma] = useState<Ferma | null>(null);
   const [parcele, setParcele] = useState<Parcela[]>([]);
+  const [cicluPeParcela, setCicluPeParcela] = useState<Record<string, string | null>>({});
   const [tipuriGazon, setTipuriGazon] = useState<{ id: string; nume: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +51,7 @@ export default function FermaTarlaScreen({ fermaId }: FermaTarlaScreenProps) {
     setLoading(true);
     setError(null);
 
-    const [fermaRes, parceleRes, tipuriRes] = await Promise.all([
+    const [fermaRes, parceleRes, tipuriRes, cicluriRes] = await Promise.all([
       supabase
         .from('ferme')
         .select(
@@ -64,6 +65,11 @@ export default function FermaTarlaScreen({ fermaId }: FermaTarlaScreenProps) {
         .eq('ferma_id', fermaId)
         .order('nume'),
       supabase.from('tipuri_gazon').select('id,nume').order('nume'),
+      supabase
+        .from('parcele_cicluri')
+        .select('parcela_id,data_start,parcele!inner(ferma_id)')
+        .eq('parcele.ferma_id', fermaId)
+        .order('data_start', { ascending: false }),
     ]);
 
     if (fermaRes.error) {
@@ -81,6 +87,14 @@ export default function FermaTarlaScreen({ fermaId }: FermaTarlaScreenProps) {
     setFerma(fermaRes.data as Ferma | null);
     setParcele((parceleRes.data as Parcela[]) ?? []);
     setTipuriGazon((tipuriRes.data as { id: string; nume: string }[]) ?? []);
+
+    const cicluMap: Record<string, string | null> = {};
+    for (const rand of (cicluriRes.data as { parcela_id: string; data_start: string | null }[]) ?? []) {
+      // rândurile vin ordonate desc după data_start → primul văzut per parcelă e ciclul cel mai recent
+      if (!(rand.parcela_id in cicluMap)) cicluMap[rand.parcela_id] = rand.data_start;
+    }
+    setCicluPeParcela(cicluMap);
+
     setLoading(false);
   }
 
@@ -153,6 +167,8 @@ export default function FermaTarlaScreen({ fermaId }: FermaTarlaScreenProps) {
           }
           parcele={parcele}
           tipuriGazon={tipuriGazon}
+          fermaNume={ferma.nume}
+          cicluPeParcela={cicluPeParcela}
           editable={role === 'admin_central'}
           onTipuriGazonSchimbate={() => void reloadTipuriGazon()}
           onCentruSaved={(lat, lon, zoom) =>

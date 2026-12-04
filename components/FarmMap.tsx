@@ -10,6 +10,8 @@ import { distantaMetri, generateCirclePolygon, zoomForResolution } from '../lib/
 import ParcelaPanel from './ParcelaPanel';
 import RotatedImageOverlay from './RotatedImageOverlay';
 import ImportParceleSwMaps, { type PreviewImport } from './ImportParceleSwMaps';
+import html2canvas from 'html2canvas';
+import PrintHartaFerma from './PrintHartaFerma';
 
 // Zoom maxim implicit cât timp nu e nicio imagine suprapusă calibrată (sau
 // încă nu s-a calculat rezoluția ei).
@@ -26,6 +28,8 @@ interface FarmMapProps {
   imagineColtSJ: [number, number] | null;
   parcele: Parcela[];
   tipuriGazon: { id: string; nume: string }[];
+  fermaNume: string;
+  cicluPeParcela: Record<string, string | null>;
   editable: boolean;
   onCentruSaved: (lat: number, lon: number, zoom: number) => void;
   onTipuriGazonSchimbate: () => void;
@@ -100,6 +104,8 @@ export default function FarmMap({
   imagineColtSJ,
   parcele,
   tipuriGazon,
+  fermaNume,
+  cicluPeParcela,
   editable,
   onCentruSaved,
   onTipuriGazonSchimbate,
@@ -148,6 +154,29 @@ export default function FarmMap({
   const [tipuriGazonError, setTipuriGazonError] = useState<string | null>(null);
 
   const mapRef = useRef<LeafletMap | null>(null);
+  const [printImg, setPrintImg] = useState<string | null>(null);
+  const [printBusy, setPrintBusy] = useState(false);
+
+  async function pregatestePrintHarta() {
+    const map = mapRef.current;
+    if (!map) return;
+    setPrintBusy(true);
+    try {
+      const canvas = await html2canvas(map.getContainer(), {
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        scale: 2,
+        ignoreElements: (el) =>
+          !!el.classList &&
+          (el.classList.contains('leaflet-control-container') || el.classList.contains('leaflet-control')),
+      });
+      setPrintImg(canvas.toDataURL('image/png'));
+    } catch {
+      setSaveError('Nu am putut genera imaginea hărții pentru print. Așteaptă să se încarce complet harta și încearcă din nou.');
+    } finally {
+      setPrintBusy(false);
+    }
+  }
 
   // Previzualizare import (SW Maps): poligoane întrerupte pe hartă înainte de salvare.
   const [previewImport, setPreviewImport] = useState<PreviewImport[] | null>(null);
@@ -546,6 +575,25 @@ export default function FarmMap({
           </button>
         </div>
 
+        <div style={{ position: 'absolute', top: '52px', right: '10px', zIndex: 1000 }}>
+          <button
+            onClick={() => void pregatestePrintHarta()}
+            disabled={printBusy}
+            style={{
+              padding: '0.4rem 0.75rem',
+              borderRadius: '6px',
+              border: '1px solid #ccc',
+              background: '#fff',
+              color: '#333',
+              cursor: printBusy ? 'default' : 'pointer',
+              fontSize: '0.8rem',
+              boxShadow: '0 1px 4px rgba(0,0,0,0.2)',
+            }}
+          >
+            {printBusy ? '⏳ Pregătesc...' : '🖨️ Printează harta'}
+          </button>
+        </div>
+
         {editable && (
           <div style={{ position: 'absolute', top: '10px', left: '10px', zIndex: 1000 }}>
             <button
@@ -588,11 +636,13 @@ export default function FarmMap({
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              crossOrigin="anonymous"
             />
           ) : (
             <TileLayer
               attribution="Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community"
               url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+              crossOrigin="anonymous"
             />
           )}
 
@@ -700,6 +750,16 @@ export default function FarmMap({
             ))}
         </MapContainer>
       </div>
+
+      {printImg && (
+        <PrintHartaFerma
+          fermaNume={fermaNume}
+          imgUrl={printImg}
+          parcele={parcele}
+          cicluPeParcela={cicluPeParcela}
+          onClose={() => setPrintImg(null)}
+        />
+      )}
 
       {editable && !calibrating && !drawingParcelaId && (
         <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
