@@ -162,63 +162,16 @@ export default function FarmMap({
     if (!map) return;
     setPrintBusy(true);
     try {
-      const scaleFactor = 2;
-      // Rasterizăm doar fundalul (plăci satelit + imaginea suprapusă): excludem
-      // controalele, stratul vectorial SVG (poligoanele) și eticheta-markere —
-      // html2canvas nu redă fiabil umplerile SVG semi-transparente ale Leaflet.
+      // Fotografiem harta așa cum e randată (plăci + parcele desenate pe canvasul
+      // Leaflet prin preferCanvas + etichete) — aliniere identică cu ecranul.
       const canvas = await html2canvas(map.getContainer(), {
         useCORS: true,
         backgroundColor: '#ffffff',
-        scale: scaleFactor,
-        ignoreElements: (el) => {
-          const cls = el.classList;
-          if (cls && (cls.contains('leaflet-control-container') || cls.contains('leaflet-control') || cls.contains('leaflet-marker-pane')))
-            return true;
-          return !!el.tagName && el.tagName.toLowerCase() === 'svg';
-        },
+        scale: 2,
+        ignoreElements: (el) =>
+          !!el.classList &&
+          (el.classList.contains('leaflet-control-container') || el.classList.contains('leaflet-control')),
       });
-
-      // Desenăm parcelele direct pe imagine, cu proiecția hărții (umplere + contur + etichetă).
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.save();
-        ctx.scale(scaleFactor, scaleFactor);
-        ctx.lineJoin = 'round';
-        parcele.forEach((parcela, index) => {
-          const latLngs = polygonLatLngs(parcela);
-          if (latLngs.length < 3) return;
-          const culoare = PARCELA_COLORS[index % PARCELA_COLORS.length];
-          ctx.beginPath();
-          latLngs.forEach((ll, i) => {
-            const pt = map.latLngToContainerPoint(L.latLng(ll[0], ll[1]));
-            if (i === 0) ctx.moveTo(pt.x, pt.y);
-            else ctx.lineTo(pt.x, pt.y);
-          });
-          ctx.closePath();
-          ctx.fillStyle = culoare.fill;
-          ctx.fill();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = culoare.stroke;
-          ctx.stroke();
-        });
-        ctx.font = '700 13px -apple-system, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        parcele.forEach((parcela) => {
-          const latLngs = polygonLatLngs(parcela);
-          if (latLngs.length < 3) return;
-          const c = centroidLatLng(latLngs);
-          if (!c) return;
-          const pt = map.latLngToContainerPoint(L.latLng(c[0], c[1]));
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-          ctx.strokeText(parcela.nume, pt.x, pt.y);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(parcela.nume, pt.x, pt.y);
-        });
-        ctx.restore();
-      }
-
       setPrintImg(canvas.toDataURL('image/png'));
     } catch {
       setSaveError('Nu am putut genera imaginea hărții pentru print. Așteaptă să se încarce complet harta și încearcă din nou.');
@@ -677,7 +630,7 @@ export default function FarmMap({
           </div>
         )}
 
-        <MapContainer center={centru} zoom={zoom} style={{ height: '100%', width: '100%' }}>
+        <MapContainer center={centru} zoom={zoom} preferCanvas style={{ height: '100%', width: '100%' }}>
           <MapRefCapture mapRef={mapRef} />
           {(drawingParcelaId || calibrating) && <MapClickCapture onClick={handleMapClick} />}
 

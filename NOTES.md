@@ -2825,3 +2825,6 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 
 ### 2026-12-04 (fix) — Umplerea parcelelor în printul hărții
 - `html2canvas` nu reda umplerile SVG semi-transparente ale Leaflet (ieșeau doar contururile peste imagine). Acum excludem din rasterizare stratul vectorial `svg` + `leaflet-marker-pane` și desenăm parcelele direct pe canvas (umplere `PARCELA_COLORS` + contur + etichetă albă) cu `map.latLngToContainerPoint`, scalat cu factorul html2canvas. Imaginea suprapusă (`RotatedImageOverlay`, un `<img>` în overlay-pane) rămâne — excludem doar `svg`, nu tot overlay-pane.
+
+### 2026-12-04 (fix 2) — Aliniere parcele în printul hărții
+- Desenul manual al parcelelor pe canvas (fix 1) ieșea nealiniat (scară/offset greșit față de plăcile rasterizate de html2canvas). Revenit la abordarea simplă: `html2canvas` fotografiază harta întreagă (aliniere identică cu ecranul), iar parcelele se randează pe **canvasul Leaflet** prin `preferCanvas` pe `MapContainer` — așa html2canvas le prinde cu tot cu umplere, fără proiecție manuală.
