@@ -2822,3 +2822,6 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 - CORS: adăugat `crossOrigin="anonymous"` pe TileLayer-ele OSM + Esri, ca `html2canvas` să rasterizeze plăcile fără să „păteze" canvas-ul (Esri World Imagery trimite ACAO:*).
 - `FermaTarlaScreen` încarcă acum și ciclul curent pe parcelă (cel mai recent `data_start` din `parcele_cicluri`, filtrat pe fermă) și pasează `fermaNume` + `cicluPeParcela` la `FarmMap`.
 - Dependență nouă: `html2canvas@^1.4.1` (package.json + package-lock.json).
+
+### 2026-12-04 (fix) — Umplerea parcelelor în printul hărții
+- `html2canvas` nu reda umplerile SVG semi-transparente ale Leaflet (ieșeau doar contururile peste imagine). Acum excludem din rasterizare stratul vectorial `svg` + `leaflet-marker-pane` și desenăm parcelele direct pe canvas (umplere `PARCELA_COLORS` + contur + etichetă albă) cu `map.latLngToContainerPoint`, scalat cu factorul html2canvas. Imaginea suprapusă (`RotatedImageOverlay`, un `<img>` în overlay-pane) rămâne — excludem doar `svg`, nu tot overlay-pane.
