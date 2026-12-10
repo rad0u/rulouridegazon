@@ -2835,3 +2835,7 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 - Surse: substanțe = `operatiuni_substante` × `substante`, filtrate pe `unitate_masura` (kg=solid, l=lichid — include îngrășăminte ȘI fitosanitare, decizie Radu 10.12); semințe = `operatiuni_materii_prime` × `materii_prime`; ambele legate de `operatiuni(parcela_id,data)`. Motorină = funcția edge `get-combustibil-parcele` (litri din sesiuni GPS confirmate) × preț mediu ponderat `rezervor_alimentari.pret_litru` (până la sfârșitul intervalului).
 - Cost/linie: `pret_unitar_consum`, fallback pe prețul curent al articolului (marcat „~"). Momentan toate consumurile au prețul nefixat → apar cu „~".
 - Rezultatul e o secțiune `.raport-lst` (ca listingul) → se poate tipări A4 cu Cmd+P. Substanțele în `buc` nu intră în solid/lichid (doar kg/l).
+
+### 2026-12-10 (add) — Raport „Consum pe parcelă": buton print + tip „buc"
+- Adăugat buton „Tipărește (A4)" (apare după generare, ascuns la print fiindcă e în afara `.raport-lst`).
+- Adăugat tip de consum „Substanțe la bucată (buc)" — substanțele cu `unitate_masura='buc'` (CORAGEN, TELDOR, folie etc.), care nu intrau în solid/lichid.

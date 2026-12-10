@@ -21,7 +21,7 @@ import { supabase, supabaseUrl } from '../lib/supabaseClient';
 
 type Ferma = { id: string; nume: string };
 type ParcelaScurt = { id: string; ferma_id: string; nume: string };
-type TipConsum = 'motorina' | 'solid' | 'lichid' | 'seminte';
+type TipConsum = 'motorina' | 'solid' | 'lichid' | 'buc' | 'seminte';
 
 type Linie = { nume: string; um: string; cantitate: number; cost: number | null; aproximativ: boolean };
 type Rezultat = {
@@ -38,6 +38,7 @@ const ETICHETE: Record<TipConsum, string> = {
   motorina: 'Motorină',
   solid: 'Substanțe solide (kg)',
   lichid: 'Substanțe lichide (l)',
+  buc: 'Substanțe la bucată (buc)',
   seminte: 'Semințe',
 };
 
@@ -146,7 +147,8 @@ export default function RaportConsumParcela() {
       } else if (tip === 'seminte') {
         rez = await consumArticole('operatiuni_materii_prime', 'materii_prime');
       } else {
-        rez = await consumArticole('operatiuni_substante', 'substante', tip === 'solid' ? 'kg' : 'l');
+        const um = tip === 'solid' ? 'kg' : tip === 'lichid' ? 'l' : 'buc';
+        rez = await consumArticole('operatiuni_substante', 'substante', um);
       }
       setRezultat(rez);
       const ferma = ferme.find((f) => f.id === fermaId)?.nume ?? '';
@@ -163,7 +165,7 @@ export default function RaportConsumParcela() {
   async function consumArticole(
     tabel: 'operatiuni_substante' | 'operatiuni_materii_prime',
     articolTabel: 'substante' | 'materii_prime',
-    um?: 'kg' | 'l',
+    um?: 'kg' | 'l' | 'buc',
   ): Promise<Rezultat> {
     const { data, error: err } = await supabase
       .from(tabel)
@@ -321,6 +323,7 @@ export default function RaportConsumParcela() {
             <option value="motorina">Motorină</option>
             <option value="solid">Substanțe solide (kg)</option>
             <option value="lichid">Substanțe lichide (l)</option>
+            <option value="buc">Substanțe la bucată (buc)</option>
             <option value="seminte">Semințe</option>
           </select>
         </label>
@@ -334,6 +337,17 @@ export default function RaportConsumParcela() {
       </div>
 
       {error && <p style={{ color: '#b00020' }}>{error}</p>}
+
+      {rezultat && (
+        <div style={{ margin: '0.5rem 0' }}>
+          <button
+            onClick={() => window.print()}
+            style={{ padding: '0.5rem 1rem', fontWeight: 600, borderRadius: '6px', border: '1px solid #ccc', background: '#f5f5f5' }}
+          >
+            Tipărește (A4)
+          </button>
+        </div>
+      )}
 
       {rezultat && contextRaport && (
         <section className="raport-lst">
