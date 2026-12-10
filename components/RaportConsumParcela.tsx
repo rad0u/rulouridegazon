@@ -59,6 +59,27 @@ function dataScurta(iso: string): string {
 }
 const lei = (n: number | null) => (n === null ? '—' : `${nf2.format(n)} lei`);
 
+// Împarte [deLa, panaLa] (YYYY-MM-DD) pe luni calendaristice — funcția
+// get-combustibil-parcele procesează greu (bilanț de masă + detecție GPS) și
+// depășește limita de timp a edge-function-ului pe intervale lungi; o rulăm pe
+// fiecare lună și însumăm (o sesiune aparține lunii în care începe).
+function intervaleLunare(deLa: string, panaLa: string): { de_la: string; pana_la: string }[] {
+  const out: { de_la: string; pana_la: string }[] = [];
+  let cursor = deLa;
+  let garda = 0;
+  while (cursor <= panaLa && garda < 120) {
+    garda++;
+    const Y = Number(cursor.slice(0, 4));
+    const M = Number(cursor.slice(5, 7)); // 1-based
+    const ultimaZi = new Date(Y, M, 0).getDate();
+    const sfLuna = `${Y}-${String(M).padStart(2, '0')}-${String(ultimaZi).padStart(2, '0')}`;
+    out.push({ de_la: cursor, pana_la: sfLuna < panaLa ? sfLuna : panaLa });
+    const next = new Date(Y, M, 1); // prima zi a lunii următoare
+    cursor = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
+  }
+  return out;
+}
+
 type RandConsum = {
   cantitate: number | null;
   pret_unitar_consum: number | null;
@@ -186,37 +207,49 @@ export default function RaportConsumParcela() {
 
   // Motorină: litri alocați pe parcelă (sesiuni confirmate) × preț mediu ponderat fermă.
   async function consumMotorina(): Promise<Rezultat> {
-    const params = new URLSearchParams();
-    params.set('de_la', deLa);
-    params.set('pana_la', panaLa);
-    params.set('ferma_id', fermaId);
-    params.set('fara_zilnic', '1');
+    type PL = { parcela_id: string; ore_total: number; litri_total: number | null; confirmat: boolean };
+    type RU = { nume: string; parcele: PL[] };
 
     const { data: session } = await supabase.auth.getSession();
     const token = session.session?.access_token;
-    const res = await fetch(`${supabaseUrl}/functions/v1/get-combustibil-parcele?${params.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json?.error ?? 'Eroare la raportul de motorină.');
-
-    type PL = { parcela_id: string; ore_total: number; litri_total: number | null; confirmat: boolean };
-    type RU = { nume: string; parcele: PL[] };
-    const rezultate = (json?.rezultate as RU[]) ?? [];
 
     let litri = 0;
     let ore = 0;
     let areLitriNull = false;
     let neconfirmatLitri = 0;
-    for (const u of rezultate) {
-      for (const pl of u.parcele) {
-        if (pl.parcela_id !== parcelaId) continue;
-        if (pl.confirmat) {
-          ore += Number(pl.ore_total ?? 0);
-          if (pl.litri_total === null) areLitriNull = true;
-          else litri += Number(pl.litri_total);
-        } else if (pl.litri_total !== null) {
-          neconfirmatLitri += Number(pl.litri_total);
+
+    // Interval lung → pe luni (fiecare apel rămâne sub limita de timp a funcției).
+    for (const seg of intervaleLunare(deLa, panaLa)) {
+      const params = new URLSearchParams();
+      params.set('de_la', seg.de_la);
+      params.set('pana_la', seg.pana_la);
+      params.set('ferma_id', fermaId);
+      params.set('fara_zilnic', '1');
+      const res = await fetch(`${supabaseUrl}/functions/v1/get-combustibil-parcele?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      let json: { error?: string; rezultate?: RU[] } | null = null;
+      try {
+        json = (await res.json()) as { error?: string; rezultate?: RU[] };
+      } catch {
+        json = null;
+      }
+      if (!res.ok) {
+        throw new Error(
+          (json?.error ? `${json.error} ` : 'Raportul de motorină a eșuat ') +
+            `(luna ${seg.de_la.slice(0, 7)}). Încearcă un interval mai scurt.`,
+        );
+      }
+      for (const u of json?.rezultate ?? []) {
+        for (const pl of u.parcele) {
+          if (pl.parcela_id !== parcelaId) continue;
+          if (pl.confirmat) {
+            ore += Number(pl.ore_total ?? 0);
+            if (pl.litri_total === null) areLitriNull = true;
+            else litri += Number(pl.litri_total);
+          } else if (pl.litri_total !== null) {
+            neconfirmatLitri += Number(pl.litri_total);
+          }
         }
       }
     }

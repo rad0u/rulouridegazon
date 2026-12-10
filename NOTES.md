@@ -2843,3 +2843,6 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 ### 2026-12-10 (add 2) — Card dashboard „Consum pe parcelă"
 - Card nou în Dashboard (grup Rapoarte, admin_central): „Consum pe parcelă" → `/rapoarte?r=consum`.
 - `RapoarteScreen` citește `?r=consum` din URL (via window.location, fără useSearchParams → fără Suspense) și deschide direct tabul „Consum pe parcelă".
+
+### 2026-12-10 (fix) — Consum motorină pe interval lung
+- `get-combustibil-parcele` depășea limita de timp a edge-function-ului pe intervale lungi (ex. 1 sept → azi) → raportul de motorină pica cu eroare generică. Fix în `RaportConsumParcela.tsx`: intervalul se împarte pe luni calendaristice (`intervaleLunare`) și se însumează. Funcția selectează sesiunile după `sesiune_inceput` (gte/lt), deci fiecare sesiune cade exact într-o lună → fără dublare/pierdere la totalul confirmat. Eroarea per-lună e acum mai clară (spune ce lună a eșuat).
