@@ -2828,3 +2828,10 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 
 ### 2026-12-04 (fix 2) — Aliniere parcele în printul hărții
 - Desenul manual al parcelelor pe canvas (fix 1) ieșea nealiniat (scară/offset greșit față de plăcile rasterizate de html2canvas). Revenit la abordarea simplă: `html2canvas` fotografiază harta întreagă (aliniere identică cu ecranul), iar parcelele se randează pe **canvasul Leaflet** prin `preferCanvas` pe `MapContainer` — așa html2canvas le prinde cu tot cu umplere, fără proiecție manuală.
+
+## 2026-12-10 — Raport nou „Consum pe parcelă" în secțiunea Rapoarte
+- `components/RaportConsumParcela.tsx` (nou) + selector de raport în `RapoarteScreen` („Listing parcele" / „Consum pe parcelă"). Doar admin_central (ca toată pagina).
+- Flux: fermă → parcelă → interval → tip consum (motorină / substanțe solide kg / substanțe lichide l / semințe) → cât s-a consumat, defalcat pe produs + cost, cu total pe interval.
+- Surse: substanțe = `operatiuni_substante` × `substante`, filtrate pe `unitate_masura` (kg=solid, l=lichid — include îngrășăminte ȘI fitosanitare, decizie Radu 10.12); semințe = `operatiuni_materii_prime` × `materii_prime`; ambele legate de `operatiuni(parcela_id,data)`. Motorină = funcția edge `get-combustibil-parcele` (litri din sesiuni GPS confirmate) × preț mediu ponderat `rezervor_alimentari.pret_litru` (până la sfârșitul intervalului).
+- Cost/linie: `pret_unitar_consum`, fallback pe prețul curent al articolului (marcat „~"). Momentan toate consumurile au prețul nefixat → apar cu „~".
+- Rezultatul e o secțiune `.raport-lst` (ca listingul) → se poate tipări A4 cu Cmd+P. Substanțele în `buc` nu intră în solid/lichid (doar kg/l).

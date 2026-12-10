@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useUserRole } from '../../lib/useUserRole';
 import { Parcela, polygonLatLngs } from '../../lib/parcelaTypes';
+import RaportConsumParcela from '../../components/RaportConsumParcela';
 
 // 2026-11-11 (Radu): „în rapoarte vreau un buton care să-mi dea un listing cu
 // Ferme–Parcele–Suprafețe măsurate la zi" — pagină printabilă A4 (aceeași
@@ -129,6 +130,7 @@ export default function RapoarteScreen() {
   const [blocuri, setBlocuri] = useState<BlocFerma[] | null>(null);
   const [generatLa, setGeneratLa] = useState<Date | null>(null);
   const [anLucrari, setAnLucrari] = useState<number>(new Date().getFullYear());
+  const [raportActiv, setRaportActiv] = useState<'listing' | 'consum'>('listing');
 
   async function genereaza() {
     setLoading(true);
@@ -216,10 +218,37 @@ export default function RapoarteScreen() {
       <div className="rapoarte-ecran">
         <div>
           <h1 style={{ margin: '0.25rem 0' }}>Rapoarte</h1>
-          <p style={{ color: '#666', marginTop: 0 }}>
-            Listing Ferme – Parcele – Suprafețe măsurate, la zi, cu totaluri pe fermă și general. Se tipărește pe A4.
-          </p>
         </div>
+
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+          <button
+            onClick={() => setRaportActiv('listing')}
+            style={{ padding: '0.5rem 1rem', fontWeight: 600, borderRadius: '6px', border: '1px solid #ccc', background: raportActiv === 'listing' ? '#2e7d32' : '#fff', color: raportActiv === 'listing' ? '#fff' : '#333' }}
+          >
+            Listing parcele
+          </button>
+          <button
+            onClick={() => setRaportActiv('consum')}
+            style={{ padding: '0.5rem 1rem', fontWeight: 600, borderRadius: '6px', border: '1px solid #ccc', background: raportActiv === 'consum' ? '#2e7d32' : '#fff', color: raportActiv === 'consum' ? '#fff' : '#333' }}
+          >
+            Consum pe parcelă
+          </button>
+        </div>
+
+        {raportActiv === 'consum' && (
+          <>
+            <p style={{ color: '#666', marginTop: 0 }}>
+              Pentru o parcelă, un interval și un tip de consum (motorină, substanțe solide/lichide, semințe), cât s-a consumat — cu defalcare pe produs și cost.
+            </p>
+            <RaportConsumParcela />
+          </>
+        )}
+
+        {raportActiv === 'listing' && (
+        <>
+        <p style={{ color: '#666', marginTop: 0 }}>
+          Listing Ferme – Parcele – Suprafețe măsurate, la zi, cu totaluri pe fermă și general. Se tipărește pe A4.
+        </p>
 
         <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
           <button
@@ -341,6 +370,8 @@ export default function RapoarteScreen() {
               </p>
             </div>
           </section>
+        )}
+        </>
         )}
       </div>
     </main>
