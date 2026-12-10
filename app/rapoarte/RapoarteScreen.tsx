@@ -132,6 +132,12 @@ export default function RapoarteScreen() {
   const [anLucrari, setAnLucrari] = useState<number>(new Date().getFullYear());
   const [raportActiv, setRaportActiv] = useState<'listing' | 'consum'>('listing');
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('r') === 'consum') {
+      setRaportActiv('consum');
+    }
+  }, []);
+
   async function genereaza() {
     setLoading(true);
     setError(null);

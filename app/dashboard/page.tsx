@@ -129,6 +129,12 @@ function sectiuniPentru(rol: UserRole): Sectiune[] {
               titlu: 'Listing parcele',
               descriere: 'Ferme – Parcele – Suprafețe măsurate',
             },
+            {
+              href: '/rapoarte?r=consum',
+              icon: '⛽',
+              titlu: 'Consum pe parcelă',
+              descriere: 'Motorină, substanțe, semințe — pe o parcelă și interval',
+            },
             // 2026-11-14 (Radu): utilajele de recoltare — ore, motorină, mp declarați vs. zile lucrate.
             {
               href: '/recoltare-gazon',

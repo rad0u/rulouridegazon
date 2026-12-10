@@ -2839,3 +2839,7 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 ### 2026-12-10 (add) — Raport „Consum pe parcelă": buton print + tip „buc"
 - Adăugat buton „Tipărește (A4)" (apare după generare, ascuns la print fiindcă e în afara `.raport-lst`).
 - Adăugat tip de consum „Substanțe la bucată (buc)" — substanțele cu `unitate_masura='buc'` (CORAGEN, TELDOR, folie etc.), care nu intrau în solid/lichid.
+
+### 2026-12-10 (add 2) — Card dashboard „Consum pe parcelă"
+- Card nou în Dashboard (grup Rapoarte, admin_central): „Consum pe parcelă" → `/rapoarte?r=consum`.
+- `RapoarteScreen` citește `?r=consum` din URL (via window.location, fără useSearchParams → fără Suspense) și deschide direct tabul „Consum pe parcelă".
