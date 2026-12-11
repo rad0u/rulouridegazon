@@ -2852,3 +2852,6 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 
 ### 2026-12-10 (v2) — „Consum pe parcelă": pe lună, toate consumurile
 - Schimbat din interval arbitrar în selector de LUNĂ (`<input type="month">`) și din „un tip" în TOATE consumurile parcelei pe luna aleasă: Motorină, Substanțe solide (kg), Substanțe lichide (l), Substanțe la bucată (buc), Semințe — fiecare cu defalcare pe produs, subtotal, plus un Total general (cost). Motorina rămâne per-utilaj (4 paralel). Textele intro + card dashboard actualizate („pe lună").
+
+### 2026-12-10 (v2.1) — Consum pe parcelă: include și sesiunile GPS neconfirmate
+- La motorină, pe lângă linia „sesiuni confirmate" apare acum și „sesiuni GPS neconfirmate (reper)" — litri + cost incluse în subtotalul motorinei, marcate „~" (se pot schimba până sunt confirmate în /activitati-parcele). Orele se raportează separat: confirmate + neconfirmate.

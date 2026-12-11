@@ -36,10 +36,10 @@ type Rezultat = {
   categorii: Categorie[];
   totalCost: number | null;
   totalAproximativ: boolean;
-  oreMotorina: number;
+  oreMotorinaConf: number;
+  oreMotorinaNeconf: number;
 };
 
-const nf0 = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 0 });
 const nf2 = new Intl.NumberFormat('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nf3 = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 3 });
 
@@ -167,7 +167,7 @@ export default function RaportConsumParcela() {
       );
       const totalAproximativ = categorii.some((c) => c.aproximativ);
 
-      setRezultat({ categorii, totalCost, totalAproximativ, oreMotorina: motorina.ore });
+      setRezultat({ categorii, totalCost, totalAproximativ, oreMotorinaConf: motorina.oreConf, oreMotorinaNeconf: motorina.oreNeconf });
       setContext({
         ferma: ferme.find((f) => f.id === fermaId)?.nume ?? '',
         parcela: parcele.find((p) => p.id === parcelaId)?.nume ?? '',
@@ -204,7 +204,7 @@ export default function RaportConsumParcela() {
   async function consumMotorina(
     deLa: string,
     panaLa: string,
-  ): Promise<{ linii: Linie[]; ore: number; nota: string | null }> {
+  ): Promise<{ linii: Linie[]; oreConf: number; oreNeconf: number; nota: string | null }> {
     type PL = { parcela_id: string; ore_total: number; litri_total: number | null; confirmat: boolean };
     type RU = { utilaj_id?: string; nume: string; eroare?: string; parcele: PL[] };
 
@@ -214,20 +214,22 @@ export default function RaportConsumParcela() {
     const utilaje = (utRaw as { id: string; nume: string }[]) ?? [];
 
     let litri = 0;
-    let ore = 0;
+    let oreConf = 0;
+    let litriNeconf = 0;
+    let oreNeconf = 0;
     let areLitriNull = false;
-    let neconfirmatLitri = 0;
     const esuate = new Set<string>();
 
     const aduna = (ru: RU) => {
       for (const pl of ru.parcele ?? []) {
         if (pl.parcela_id !== parcelaId) continue;
         if (pl.confirmat) {
-          ore += Number(pl.ore_total ?? 0);
+          oreConf += Number(pl.ore_total ?? 0);
           if (pl.litri_total === null) areLitriNull = true;
           else litri += Number(pl.litri_total);
-        } else if (pl.litri_total !== null) {
-          neconfirmatLitri += Number(pl.litri_total);
+        } else {
+          oreNeconf += Number(pl.ore_total ?? 0);
+          if (pl.litri_total !== null) litriNeconf += Number(pl.litri_total);
         }
       }
     };
@@ -264,20 +266,35 @@ export default function RaportConsumParcela() {
     await Promise.all([lucrator(), lucrator(), lucrator(), lucrator()]);
 
     const pret = await pretMediuMotorina(panaLa);
-    const cost = pret === null ? null : litri * pret;
+    const costConf = pret === null ? null : litri * pret;
+    const costNeconf = pret === null ? null : litriNeconf * pret;
     const linii: Linie[] = [
-      { nume: 'Motorină (sesiuni confirmate)', um: 'L', cantitate: Math.round(litri * 10) / 10, cost, aproximativ: false },
+      { nume: 'Motorină — sesiuni confirmate', um: 'L', cantitate: Math.round(litri * 10) / 10, cost: costConf, aproximativ: false },
     ];
+    if (litriNeconf > 0 || oreNeconf > 0) {
+      linii.push({
+        nume: 'Motorină — sesiuni GPS neconfirmate (reper)',
+        um: 'L',
+        cantitate: Math.round(litriNeconf * 10) / 10,
+        cost: costNeconf,
+        aproximativ: true,
+      });
+    }
 
     const note: string[] = [];
     if (pret !== null) note.push(`Preț: ${nf2.format(pret)} lei/L (media ponderată a achizițiilor fermei).`);
     else note.push('Fără preț de achiziție pentru fermă — apar doar litrii.');
-    if (neconfirmatLitri > 0)
-      note.push(`Plus ~${nf0.format(Math.round(neconfirmatLitri))} L din sesiuni GPS neconfirmate (reper, neincluse).`);
+    if (oreNeconf > 0 || litriNeconf > 0)
+      note.push('Sesiunile GPS neconfirmate sunt un reper (se pot schimba până le confirmi în /activitati-parcele) — incluse în subtotal, marcate „~".');
     if (areLitriNull) note.push('Un utilaj nu are citiri de senzor pentru unele sesiuni — litrii lui nu intră în total.');
     if (esuate.size > 0) note.push(`Nu s-a putut calcula pentru: ${Array.from(esuate).join(', ')} — reîncearcă.`);
 
-    return { linii, ore: Math.round(ore * 10) / 10, nota: note.join(' ') };
+    return {
+      linii,
+      oreConf: Math.round(oreConf * 10) / 10,
+      oreNeconf: Math.round(oreNeconf * 10) / 10,
+      nota: note.join(' '),
+    };
   }
 
   async function pretMediuMotorina(panaLa: string): Promise<number | null> {
@@ -441,8 +458,9 @@ export default function RaportConsumParcela() {
               </tbody>
             </table>
             <p className="mic">
-              Ore utilaje pe parcelă (sesiuni confirmate): <strong>{rezultat.oreMotorina} h</strong>. Costurile cu „~" folosesc
-              prețul curent al articolului (consumul n-avea preț fixat la aplicare).
+              Ore utilaje pe parcelă: <strong>{rezultat.oreMotorinaConf} h</strong> confirmate
+              {rezultat.oreMotorinaNeconf > 0 ? ` + ${rezultat.oreMotorinaNeconf} h neconfirmate (reper)` : ''}. Costurile cu „~"
+              folosesc prețul curent al articolului sau includ sesiuni GPS neconfirmate.
             </p>
           </div>
         </section>
