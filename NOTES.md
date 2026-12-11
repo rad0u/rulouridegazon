@@ -2846,3 +2846,6 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 
 ### 2026-12-10 (fix) — Consum motorină pe interval lung
 - `get-combustibil-parcele` depășea limita de timp a edge-function-ului pe intervale lungi (ex. 1 sept → azi) → raportul de motorină pica cu eroare generică. Fix în `RaportConsumParcela.tsx`: intervalul se împarte pe luni calendaristice (`intervaleLunare`) și se însumează. Funcția selectează sesiunile după `sesiune_inceput` (gte/lt), deci fiecare sesiune cade exact într-o lună → fără dublare/pierdere la totalul confirmat. Eroarea per-lună e acum mai clară (spune ce lună a eșuat).
+
+### 2026-12-10 (fix 2) — Motorină pe parcelă: apel per utilaj (consistență cu Consumuri lunare)
+- Raportul „Consum pe parcelă" cerea motorina pentru TOATE utilajele odată → funcția `get-combustibil-parcele` depășea limita de CPU și întorcea rezultate parțiale (mai puțini litri decât „Consumuri lunare"). Acum apelul se face PER UTILAJ (4 în paralel, 1 reîncercare), pe fiecare lună — exact tiparul din `consumuriLunare.ts`. Litrii = suma `litri_total` din senzor pe sesiunile confirmate (fără aproximare, ca în Consumuri lunare pentru utilaje cu senzor). Utilajele care eșuează sunt raportate ca notă, nu mai aruncă eroare.

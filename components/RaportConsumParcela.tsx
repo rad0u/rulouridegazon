@@ -208,50 +208,68 @@ export default function RaportConsumParcela() {
   // Motorină: litri alocați pe parcelă (sesiuni confirmate) × preț mediu ponderat fermă.
   async function consumMotorina(): Promise<Rezultat> {
     type PL = { parcela_id: string; ore_total: number; litri_total: number | null; confirmat: boolean };
-    type RU = { nume: string; parcele: PL[] };
+    type RU = { utilaj_id?: string; nume: string; eroare?: string; parcele: PL[] };
 
     const { data: session } = await supabase.auth.getSession();
     const token = session.session?.access_token;
+
+    // Apelul se face PER UTILAJ (câte 4 în paralel, cu o reîncercare): toată ferma
+    // odată depășește limita de CPU a funcției get-combustibil-parcele și întoarce
+    // rezultate parțiale (mai puțini litri). Exact ca raportul „Consumuri lunare".
+    const { data: utRaw } = await supabase.from('utilaje').select('id,nume').eq('ferma_id', fermaId).eq('activ', true);
+    const utilaje = (utRaw as { id: string; nume: string }[]) ?? [];
 
     let litri = 0;
     let ore = 0;
     let areLitriNull = false;
     let neconfirmatLitri = 0;
+    const esuate = new Set<string>();
 
-    // Interval lung → pe luni (fiecare apel rămâne sub limita de timp a funcției).
-    for (const seg of intervaleLunare(deLa, panaLa)) {
-      const params = new URLSearchParams();
-      params.set('de_la', seg.de_la);
-      params.set('pana_la', seg.pana_la);
-      params.set('ferma_id', fermaId);
-      params.set('fara_zilnic', '1');
-      const res = await fetch(`${supabaseUrl}/functions/v1/get-combustibil-parcele?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      let json: { error?: string; rezultate?: RU[] } | null = null;
-      try {
-        json = (await res.json()) as { error?: string; rezultate?: RU[] };
-      } catch {
-        json = null;
-      }
-      if (!res.ok) {
-        throw new Error(
-          (json?.error ? `${json.error} ` : 'Raportul de motorină a eșuat ') +
-            `(luna ${seg.de_la.slice(0, 7)}). Încearcă un interval mai scurt.`,
-        );
-      }
-      for (const u of json?.rezultate ?? []) {
-        for (const pl of u.parcele) {
-          if (pl.parcela_id !== parcelaId) continue;
-          if (pl.confirmat) {
-            ore += Number(pl.ore_total ?? 0);
-            if (pl.litri_total === null) areLitriNull = true;
-            else litri += Number(pl.litri_total);
-          } else if (pl.litri_total !== null) {
-            neconfirmatLitri += Number(pl.litri_total);
-          }
+    const aduna = (ru: RU) => {
+      for (const pl of ru.parcele ?? []) {
+        if (pl.parcela_id !== parcelaId) continue;
+        if (pl.confirmat) {
+          ore += Number(pl.ore_total ?? 0);
+          if (pl.litri_total === null) areLitriNull = true;
+          else litri += Number(pl.litri_total);
+        } else if (pl.litri_total !== null) {
+          neconfirmatLitri += Number(pl.litri_total);
         }
       }
+    };
+
+    // Fiecare lună (interval scurt) × fiecare utilaj (apel ușor), 4 în paralel.
+    for (const seg of intervaleLunare(deLa, panaLa)) {
+      let idx = 0;
+      const lucrator = async () => {
+        while (idx < utilaje.length) {
+          const u = utilaje[idx++];
+          let ok = false;
+          for (let inc = 0; inc < 2 && !ok; inc++) {
+            try {
+              const params = new URLSearchParams({
+                ferma_id: fermaId,
+                utilaj_id: u.id,
+                de_la: seg.de_la,
+                pana_la: seg.pana_la,
+                fara_zilnic: '1',
+              });
+              const res = await fetch(`${supabaseUrl}/functions/v1/get-combustibil-parcele?${params.toString()}`, {
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              const json = (await res.json().catch(() => null)) as { rezultate?: RU[] } | null;
+              if (res.ok && json) {
+                for (const ru of json.rezultate ?? []) aduna(ru);
+                ok = true;
+              }
+            } catch {
+              /* reîncercăm o dată */
+            }
+          }
+          if (!ok) esuate.add(u.nume);
+        }
+      };
+      await Promise.all([lucrator(), lucrator(), lucrator(), lucrator()]);
     }
 
     const pretUnitar = await pretMediuMotorina();
@@ -259,10 +277,13 @@ export default function RaportConsumParcela() {
     const linii: Linie[] = [
       { nume: 'Motorină (sesiuni confirmate)', um: 'L', cantitate: Math.round(litri * 10) / 10, cost, aproximativ: false },
     ];
-    const neconfirmatInfo =
-      neconfirmatLitri > 0
-        ? `Plus ~${nf0.format(Math.round(neconfirmatLitri))} L din sesiuni GPS încă neconfirmate (reper, neincluse în total).`
-        : null;
+    const bucatiInfo: string[] = [];
+    if (neconfirmatLitri > 0)
+      bucatiInfo.push(`Plus ~${nf0.format(Math.round(neconfirmatLitri))} L din sesiuni GPS încă neconfirmate (reper, neincluse în total).`);
+    if (areLitriNull)
+      bucatiInfo.push('Cel puțin un utilaj nu are citiri de senzor pentru sesiunile din interval — litrii lui nu intră în total.');
+    if (esuate.size > 0)
+      bucatiInfo.push(`Nu s-a putut calcula pentru: ${Array.from(esuate).join(', ')} — reîncearcă peste câteva minute.`);
     return {
       tip: 'motorina',
       linii,
@@ -270,9 +291,7 @@ export default function RaportConsumParcela() {
       costAproximativ: false,
       ore: Math.round(ore * 10) / 10,
       pretUnitar,
-      neconfirmatInfo: areLitriNull
-        ? (neconfirmatInfo ? neconfirmatInfo + ' ' : '') + 'Un utilaj nu are senzor calibrat — litrii lui nu pot fi calculați.'
-        : neconfirmatInfo,
+      neconfirmatInfo: bucatiInfo.length > 0 ? bucatiInfo.join(' ') : null,
     };
   }
 
