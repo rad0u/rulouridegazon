@@ -2849,3 +2849,6 @@ costuri directe manuale, completarea codurilor SmartBill în nomenclatoare.
 
 ### 2026-12-10 (fix 2) — Motorină pe parcelă: apel per utilaj (consistență cu Consumuri lunare)
 - Raportul „Consum pe parcelă" cerea motorina pentru TOATE utilajele odată → funcția `get-combustibil-parcele` depășea limita de CPU și întorcea rezultate parțiale (mai puțini litri decât „Consumuri lunare"). Acum apelul se face PER UTILAJ (4 în paralel, 1 reîncercare), pe fiecare lună — exact tiparul din `consumuriLunare.ts`. Litrii = suma `litri_total` din senzor pe sesiunile confirmate (fără aproximare, ca în Consumuri lunare pentru utilaje cu senzor). Utilajele care eșuează sunt raportate ca notă, nu mai aruncă eroare.
+
+### 2026-12-10 (v2) — „Consum pe parcelă": pe lună, toate consumurile
+- Schimbat din interval arbitrar în selector de LUNĂ (`<input type="month">`) și din „un tip" în TOATE consumurile parcelei pe luna aleasă: Motorină, Substanțe solide (kg), Substanțe lichide (l), Substanțe la bucată (buc), Semințe — fiecare cu defalcare pe produs, subtotal, plus un Total general (cost). Motorina rămâne per-utilaj (4 paralel). Textele intro + card dashboard actualizate („pe lună").

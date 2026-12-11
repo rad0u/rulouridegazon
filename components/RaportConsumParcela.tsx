@@ -1,84 +1,62 @@
 'use client';
 
-// 2026-12-10 (Radu): raport nou în secțiunea Rapoarte — pentru o parcelă, un
-// interval și un tip de consum (motorină / substanțe solide / substanțe lichide
-// / semințe), cât s-a consumat în interval, cu defalcare pe produs și cost.
+// 2026-12-10 (Radu): raport în secțiunea Rapoarte — pentru o parcelă și o LUNĂ
+// selectată, TOATE consumurile din acea lună: motorină, substanțe (solide kg /
+// lichide l / la bucată), semințe — defalcate pe produs, cu cost și total.
+// (10.12 v2: trecut de la interval arbitrar la o singură lună, cu toate tipurile.)
 //
 // Surse:
-//  - motorină: funcția edge `get-combustibil-parcele` (litri alocați pe parcelă
-//    din sesiunile GPS CONFIRMATE), × prețul mediu ponderat al motorinei
-//    cumpărate de fermă (`rezervor_alimentari.pret_litru`) până la sfârșitul
-//    intervalului — aceeași logică de preț ca în raportul „Consumuri lunare".
-//  - substanțe (solide = kg, lichide = l) și semințe: `operatiuni_substante` /
-//    `operatiuni_materii_prime` legate de `operatiuni` (parcela_id, data).
-//    „Substanțe solide/lichide" = TOT ce e în kg / litri (îngrășăminte +
-//    fitosanitare), împărțit după unitatea de măsură (decizie Radu, 10.12.2026).
-// Cost pe linie: `pret_unitar_consum` (prețul la momentul consumului); dacă
-// lipsește, se folosește prețul curent al articolului și linia e marcată „~".
+//  - motorină: funcția edge `get-combustibil-parcele`, apelată PER UTILAJ (4 în
+//    paralel, cu reîncercare — toată ferma odată depășește limita de CPU), litri
+//    din sesiunile GPS CONFIRMATE × preț mediu ponderat `rezervor_alimentari`.
+//    Identic cu raportul „Consumuri lunare".
+//  - substanțe/semințe: `operatiuni_substante` / `operatiuni_materii_prime`
+//    legate de `operatiuni` (parcela_id, data). Substanțele se împart după
+//    unitate: kg = solide, l = lichide, buc = la bucată.
+// Cost/linie: `pret_unitar_consum`; dacă lipsește → prețul curent al articolului,
+// marcat „~".
 
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, supabaseUrl } from '../lib/supabaseClient';
 
 type Ferma = { id: string; nume: string };
 type ParcelaScurt = { id: string; ferma_id: string; nume: string };
-type TipConsum = 'motorina' | 'solid' | 'lichid' | 'buc' | 'seminte';
 
 type Linie = { nume: string; um: string; cantitate: number; cost: number | null; aproximativ: boolean };
-type Rezultat = {
-  tip: TipConsum;
+type Categorie = {
+  cheie: string;
+  titlu: string;
   linii: Linie[];
-  totalCost: number | null;
-  costAproximativ: boolean;
-  ore: number | null; // doar motorină
-  pretUnitar: number | null; // doar motorină (lei/L folosit)
-  neconfirmatInfo: string | null;
+  subtotalCost: number | null;
+  aproximativ: boolean;
+  cantitatiPeUm: [string, number][];
+  nota: string | null;
 };
-
-const ETICHETE: Record<TipConsum, string> = {
-  motorina: 'Motorină',
-  solid: 'Substanțe solide (kg)',
-  lichid: 'Substanțe lichide (l)',
-  buc: 'Substanțe la bucată (buc)',
-  seminte: 'Semințe',
+type Rezultat = {
+  categorii: Categorie[];
+  totalCost: number | null;
+  totalAproximativ: boolean;
+  oreMotorina: number;
 };
 
 const nf0 = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 0 });
 const nf2 = new Intl.NumberFormat('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nf3 = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 3 });
 
-function primaZiLuniiCurente(): string {
+function lunaCurenta(): string {
   const a = new Date();
-  return `${a.getFullYear()}-${String(a.getMonth() + 1).padStart(2, '0')}-01`;
+  return `${a.getFullYear()}-${String(a.getMonth() + 1).padStart(2, '0')}`;
 }
-function aziStr(): string {
-  const a = new Date();
-  return `${a.getFullYear()}-${String(a.getMonth() + 1).padStart(2, '0')}-${String(a.getDate()).padStart(2, '0')}`;
+function textLuna(luna: string): string {
+  const [Y, M] = luna.split('-').map(Number);
+  return new Date(Y, M - 1, 1).toLocaleDateString('ro-RO', { month: 'long', year: 'numeric' });
 }
-function dataScurta(iso: string): string {
-  return new Date(`${iso}T12:00:00`).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit', year: 'numeric' });
+function intervalLuna(luna: string): { deLa: string; panaLa: string } {
+  const [Y, M] = luna.split('-').map(Number);
+  const ultima = new Date(Y, M, 0).getDate();
+  return { deLa: `${luna}-01`, panaLa: `${luna}-${String(ultima).padStart(2, '0')}` };
 }
 const lei = (n: number | null) => (n === null ? '—' : `${nf2.format(n)} lei`);
-
-// Împarte [deLa, panaLa] (YYYY-MM-DD) pe luni calendaristice — funcția
-// get-combustibil-parcele procesează greu (bilanț de masă + detecție GPS) și
-// depășește limita de timp a edge-function-ului pe intervale lungi; o rulăm pe
-// fiecare lună și însumăm (o sesiune aparține lunii în care începe).
-function intervaleLunare(deLa: string, panaLa: string): { de_la: string; pana_la: string }[] {
-  const out: { de_la: string; pana_la: string }[] = [];
-  let cursor = deLa;
-  let garda = 0;
-  while (cursor <= panaLa && garda < 120) {
-    garda++;
-    const Y = Number(cursor.slice(0, 4));
-    const M = Number(cursor.slice(5, 7)); // 1-based
-    const ultimaZi = new Date(Y, M, 0).getDate();
-    const sfLuna = `${Y}-${String(M).padStart(2, '0')}-${String(ultimaZi).padStart(2, '0')}`;
-    out.push({ de_la: cursor, pana_la: sfLuna < panaLa ? sfLuna : panaLa });
-    const next = new Date(Y, M, 1); // prima zi a lunii următoare
-    cursor = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
-  }
-  return out;
-}
 
 type RandConsum = {
   cantitate: number | null;
@@ -87,7 +65,6 @@ type RandConsum = {
   operatiuni: { parcela_id: string; data: string } | null;
 };
 
-// Grupează rândurile de consum (substanțe/semințe) pe produs, cu cost și flag aproximativ.
 function grupeaza(randuri: RandConsum[], filtruUm?: (um: string) => boolean): Linie[] {
   const map = new Map<string, Linie>();
   for (const r of randuri) {
@@ -98,16 +75,14 @@ function grupeaza(randuri: RandConsum[], filtruUm?: (um: string) => boolean): Li
     const cant = Number(r.cantitate ?? 0);
     if (!(cant > 0)) continue;
     const pret = r.pret_unitar_consum ?? art.pret_unitar;
-    const aprox = r.pret_unitar_consum === null && art.pret_unitar !== null;
+    const aprox = r.pret_unitar_consum === null;
     const cost = pret === null ? null : cant * Number(pret);
     const cheie = `${art.nume}::${um}`;
     const ex = map.get(cheie);
     if (ex) {
       ex.cantitate += cant;
-      if (cost === null) ex.cost = ex.cost; // rămâne ce era (poate null handled mai jos)
-      else ex.cost = (ex.cost ?? 0) + cost;
-      if (cost === null) ex.aproximativ = true;
-      ex.aproximativ = ex.aproximativ || aprox;
+      ex.cost = cost === null ? ex.cost : (ex.cost ?? 0) + cost;
+      ex.aproximativ = ex.aproximativ || aprox || cost === null;
     } else {
       map.set(cheie, { nume: art.nume, um, cantitate: cant, cost, aproximativ: aprox || cost === null });
     }
@@ -115,19 +90,32 @@ function grupeaza(randuri: RandConsum[], filtruUm?: (um: string) => boolean): Li
   return Array.from(map.values()).sort((a, b) => a.nume.localeCompare(b.nume, 'ro'));
 }
 
+function faCategorie(cheie: string, titlu: string, linii: Linie[], nota: string | null = null): Categorie {
+  const subtotalCost = linii.reduce<number | null>((s, l) => (l.cost === null ? s : (s ?? 0) + l.cost), null);
+  const umMap = new Map<string, number>();
+  for (const l of linii) umMap.set(l.um, (umMap.get(l.um) ?? 0) + l.cantitate);
+  return {
+    cheie,
+    titlu,
+    linii,
+    subtotalCost,
+    aproximativ: linii.some((l) => l.aproximativ),
+    cantitatiPeUm: Array.from(umMap.entries()),
+    nota,
+  };
+}
+
 export default function RaportConsumParcela() {
   const [ferme, setFerme] = useState<Ferma[]>([]);
   const [parcele, setParcele] = useState<ParcelaScurt[]>([]);
   const [fermaId, setFermaId] = useState('');
   const [parcelaId, setParcelaId] = useState('');
-  const [deLa, setDeLa] = useState(primaZiLuniiCurente());
-  const [panaLa, setPanaLa] = useState(aziStr());
-  const [tip, setTip] = useState<TipConsum>('motorina');
+  const [luna, setLuna] = useState(lunaCurenta());
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rezultat, setRezultat] = useState<Rezultat | null>(null);
-  const [contextRaport, setContextRaport] = useState<{ ferma: string; parcela: string; deLa: string; panaLa: string } | null>(null);
+  const [context, setContext] = useState<{ ferma: string; parcela: string; luna: string } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -153,28 +141,38 @@ export default function RaportConsumParcela() {
       setError('Alege o parcelă.');
       return;
     }
-    if (panaLa < deLa) {
-      setError('Intervalul e invalid: data de sfârșit e înaintea celei de început.');
-      return;
-    }
     setLoading(true);
     setError(null);
     setRezultat(null);
-
     try {
-      let rez: Rezultat;
-      if (tip === 'motorina') {
-        rez = await consumMotorina();
-      } else if (tip === 'seminte') {
-        rez = await consumArticole('operatiuni_materii_prime', 'materii_prime');
-      } else {
-        const um = tip === 'solid' ? 'kg' : tip === 'lichid' ? 'l' : 'buc';
-        rez = await consumArticole('operatiuni_substante', 'substante', um);
-      }
-      setRezultat(rez);
-      const ferma = ferme.find((f) => f.id === fermaId)?.nume ?? '';
-      const parcela = parcele.find((p) => p.id === parcelaId)?.nume ?? '';
-      setContextRaport({ ferma, parcela, deLa, panaLa });
+      const { deLa, panaLa } = intervalLuna(luna);
+
+      const [substante, seminteRanduri, motorina] = await Promise.all([
+        fetchArticole('operatiuni_substante', 'substante', deLa, panaLa),
+        fetchArticole('operatiuni_materii_prime', 'materii_prime', deLa, panaLa),
+        consumMotorina(deLa, panaLa),
+      ]);
+
+      const categorii: Categorie[] = [
+        faCategorie('motorina', 'Motorină', motorina.linii, motorina.nota),
+        faCategorie('solid', 'Substanțe solide (kg)', grupeaza(substante, (u) => u === 'kg')),
+        faCategorie('lichid', 'Substanțe lichide (l)', grupeaza(substante, (u) => u === 'l')),
+        faCategorie('buc', 'Substanțe la bucată (buc)', grupeaza(substante, (u) => u === 'buc')),
+        faCategorie('seminte', 'Semințe', grupeaza(seminteRanduri)),
+      ];
+
+      const totalCost = categorii.reduce<number | null>(
+        (s, c) => (c.subtotalCost === null ? s : (s ?? 0) + c.subtotalCost),
+        null,
+      );
+      const totalAproximativ = categorii.some((c) => c.aproximativ);
+
+      setRezultat({ categorii, totalCost, totalAproximativ, oreMotorina: motorina.ore });
+      setContext({
+        ferma: ferme.find((f) => f.id === fermaId)?.nume ?? '',
+        parcela: parcele.find((p) => p.id === parcelaId)?.nume ?? '',
+        luna,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Eroare la generarea raportului.');
     } finally {
@@ -182,12 +180,12 @@ export default function RaportConsumParcela() {
     }
   }
 
-  // Substanțe / semințe: consum legat de operațiunile de pe parcelă în interval.
-  async function consumArticole(
+  async function fetchArticole(
     tabel: 'operatiuni_substante' | 'operatiuni_materii_prime',
     articolTabel: 'substante' | 'materii_prime',
-    um?: 'kg' | 'l' | 'buc',
-  ): Promise<Rezultat> {
+    deLa: string,
+    panaLa: string,
+  ): Promise<RandConsum[]> {
     const { data, error: err } = await supabase
       .from(tabel)
       .select(
@@ -197,25 +195,21 @@ export default function RaportConsumParcela() {
       .gte('operatiuni.data', deLa)
       .lte('operatiuni.data', panaLa);
     if (err) throw new Error(err.message);
-
-    const randuri = (data as unknown as RandConsum[]) ?? [];
-    const linii = grupeaza(randuri, um ? (u) => u === um : undefined);
-    const totalCost = linii.reduce<number | null>((s, l) => (l.cost === null ? s : (s ?? 0) + l.cost), null);
-    const costAproximativ = linii.some((l) => l.aproximativ);
-    return { tip, linii, totalCost, costAproximativ, ore: null, pretUnitar: null, neconfirmatInfo: null };
+    return (data as unknown as RandConsum[]) ?? [];
   }
 
-  // Motorină: litri alocați pe parcelă (sesiuni confirmate) × preț mediu ponderat fermă.
-  async function consumMotorina(): Promise<Rezultat> {
+  // Motorină: litri alocați pe parcelă (sesiuni confirmate) × preț mediu ponderat.
+  // Apel PER UTILAJ (4 în paralel, reîncercare) — toată ferma odată depășește
+  // limita de CPU a funcției și dă rezultate parțiale.
+  async function consumMotorina(
+    deLa: string,
+    panaLa: string,
+  ): Promise<{ linii: Linie[]; ore: number; nota: string | null }> {
     type PL = { parcela_id: string; ore_total: number; litri_total: number | null; confirmat: boolean };
     type RU = { utilaj_id?: string; nume: string; eroare?: string; parcele: PL[] };
 
     const { data: session } = await supabase.auth.getSession();
     const token = session.session?.access_token;
-
-    // Apelul se face PER UTILAJ (câte 4 în paralel, cu o reîncercare): toată ferma
-    // odată depășește limita de CPU a funcției get-combustibil-parcele și întoarce
-    // rezultate parțiale (mai puțini litri). Exact ca raportul „Consumuri lunare".
     const { data: utRaw } = await supabase.from('utilaje').select('id,nume').eq('ferma_id', fermaId).eq('activ', true);
     const utilaje = (utRaw as { id: string; nume: string }[]) ?? [];
 
@@ -238,65 +232,55 @@ export default function RaportConsumParcela() {
       }
     };
 
-    // Fiecare lună (interval scurt) × fiecare utilaj (apel ușor), 4 în paralel.
-    for (const seg of intervaleLunare(deLa, panaLa)) {
-      let idx = 0;
-      const lucrator = async () => {
-        while (idx < utilaje.length) {
-          const u = utilaje[idx++];
-          let ok = false;
-          for (let inc = 0; inc < 2 && !ok; inc++) {
-            try {
-              const params = new URLSearchParams({
-                ferma_id: fermaId,
-                utilaj_id: u.id,
-                de_la: seg.de_la,
-                pana_la: seg.pana_la,
-                fara_zilnic: '1',
-              });
-              const res = await fetch(`${supabaseUrl}/functions/v1/get-combustibil-parcele?${params.toString()}`, {
-                headers: { Authorization: `Bearer ${token}` },
-              });
-              const json = (await res.json().catch(() => null)) as { rezultate?: RU[] } | null;
-              if (res.ok && json) {
-                for (const ru of json.rezultate ?? []) aduna(ru);
-                ok = true;
-              }
-            } catch {
-              /* reîncercăm o dată */
+    let idx = 0;
+    const lucrator = async () => {
+      while (idx < utilaje.length) {
+        const u = utilaje[idx++];
+        let ok = false;
+        for (let inc = 0; inc < 2 && !ok; inc++) {
+          try {
+            const params = new URLSearchParams({
+              ferma_id: fermaId,
+              utilaj_id: u.id,
+              de_la: deLa,
+              pana_la: panaLa,
+              fara_zilnic: '1',
+            });
+            const res = await fetch(`${supabaseUrl}/functions/v1/get-combustibil-parcele?${params.toString()}`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const json = (await res.json().catch(() => null)) as { rezultate?: RU[] } | null;
+            if (res.ok && json) {
+              for (const ru of json.rezultate ?? []) aduna(ru);
+              ok = true;
             }
+          } catch {
+            /* reîncercăm o dată */
           }
-          if (!ok) esuate.add(u.nume);
         }
-      };
-      await Promise.all([lucrator(), lucrator(), lucrator(), lucrator()]);
-    }
+        if (!ok) esuate.add(u.nume);
+      }
+    };
+    await Promise.all([lucrator(), lucrator(), lucrator(), lucrator()]);
 
-    const pretUnitar = await pretMediuMotorina();
-    const cost = pretUnitar === null ? null : litri * pretUnitar;
+    const pret = await pretMediuMotorina(panaLa);
+    const cost = pret === null ? null : litri * pret;
     const linii: Linie[] = [
       { nume: 'Motorină (sesiuni confirmate)', um: 'L', cantitate: Math.round(litri * 10) / 10, cost, aproximativ: false },
     ];
-    const bucatiInfo: string[] = [];
+
+    const note: string[] = [];
+    if (pret !== null) note.push(`Preț: ${nf2.format(pret)} lei/L (media ponderată a achizițiilor fermei).`);
+    else note.push('Fără preț de achiziție pentru fermă — apar doar litrii.');
     if (neconfirmatLitri > 0)
-      bucatiInfo.push(`Plus ~${nf0.format(Math.round(neconfirmatLitri))} L din sesiuni GPS încă neconfirmate (reper, neincluse în total).`);
-    if (areLitriNull)
-      bucatiInfo.push('Cel puțin un utilaj nu are citiri de senzor pentru sesiunile din interval — litrii lui nu intră în total.');
-    if (esuate.size > 0)
-      bucatiInfo.push(`Nu s-a putut calcula pentru: ${Array.from(esuate).join(', ')} — reîncearcă peste câteva minute.`);
-    return {
-      tip: 'motorina',
-      linii,
-      totalCost: cost,
-      costAproximativ: false,
-      ore: Math.round(ore * 10) / 10,
-      pretUnitar,
-      neconfirmatInfo: bucatiInfo.length > 0 ? bucatiInfo.join(' ') : null,
-    };
+      note.push(`Plus ~${nf0.format(Math.round(neconfirmatLitri))} L din sesiuni GPS neconfirmate (reper, neincluse).`);
+    if (areLitriNull) note.push('Un utilaj nu are citiri de senzor pentru unele sesiuni — litrii lui nu intră în total.');
+    if (esuate.size > 0) note.push(`Nu s-a putut calcula pentru: ${Array.from(esuate).join(', ')} — reîncearcă.`);
+
+    return { linii, ore: Math.round(ore * 10) / 10, nota: note.join(' ') };
   }
 
-  // Preț mediu ponderat al motorinei cumpărate de fermă până la sfârșitul intervalului.
-  async function pretMediuMotorina(): Promise<number | null> {
+  async function pretMediuMotorina(panaLa: string): Promise<number | null> {
     const { data } = await supabase
       .from('rezervor_alimentari')
       .select('cantitate_litri,pret_litru')
@@ -316,13 +300,6 @@ export default function RaportConsumParcela() {
     }
     return litri > 0 ? valoare / litri : null;
   }
-
-  const totalCantitatePeUm = useMemo(() => {
-    if (!rezultat) return [];
-    const m = new Map<string, number>();
-    for (const l of rezultat.linii) m.set(l.um, (m.get(l.um) ?? 0) + l.cantitate);
-    return Array.from(m.entries());
-  }, [rezultat]);
 
   return (
     <>
@@ -362,22 +339,8 @@ export default function RaportConsumParcela() {
           </select>
         </label>
         <label style={{ fontSize: '0.9rem' }}>
-          De la
-          <input type="date" value={deLa} onChange={(e) => setDeLa(e.target.value)} style={{ display: 'block', padding: '0.4rem', marginTop: '0.2rem' }} />
-        </label>
-        <label style={{ fontSize: '0.9rem' }}>
-          Până la
-          <input type="date" value={panaLa} onChange={(e) => setPanaLa(e.target.value)} style={{ display: 'block', padding: '0.4rem', marginTop: '0.2rem' }} />
-        </label>
-        <label style={{ fontSize: '0.9rem' }}>
-          Consum
-          <select value={tip} onChange={(e) => setTip(e.target.value as TipConsum)} style={{ display: 'block', padding: '0.4rem', marginTop: '0.2rem' }}>
-            <option value="motorina">Motorină</option>
-            <option value="solid">Substanțe solide (kg)</option>
-            <option value="lichid">Substanțe lichide (l)</option>
-            <option value="buc">Substanțe la bucată (buc)</option>
-            <option value="seminte">Semințe</option>
-          </select>
+          Luna
+          <input type="month" value={luna} onChange={(e) => setLuna(e.target.value)} style={{ display: 'block', padding: '0.4rem', marginTop: '0.2rem' }} />
         </label>
         <button
           onClick={() => void genereaza()}
@@ -401,74 +364,86 @@ export default function RaportConsumParcela() {
         </div>
       )}
 
-      {rezultat && contextRaport && (
+      {rezultat && context && (
         <section className="raport-lst">
-          <h2>CONSUM {ETICHETE[rezultat.tip].toUpperCase()}</h2>
+          <h2>CONSUMURI — PARCELA {context.parcela.toUpperCase()}</h2>
           <div className="lst-antet">
             <span>
-              <strong>{contextRaport.ferma}</strong> · Parcela {contextRaport.parcela}
+              <strong>{context.ferma}</strong> · Parcela {context.parcela}
             </span>
-            <span>
-              {dataScurta(contextRaport.deLa)} – {dataScurta(contextRaport.panaLa)}
-            </span>
+            <span>{textLuna(context.luna)}</span>
           </div>
 
-          {rezultat.linii.length === 0 ? (
-            <p className="mic">Niciun consum de acest tip pe parcela și intervalul alese.</p>
-          ) : (
+          {rezultat.categorii.map((c) => (
+            <div className="lst-bloc" key={c.cheie}>
+              <div className="lst-bloc-titlu">{c.titlu}</div>
+              {c.linii.length === 0 ? (
+                <p className="mic" style={{ margin: '4px 2px' }}>
+                  Niciun consum în luna aleasă.
+                </p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Produs</th>
+                      <th className="dr">Cantitate</th>
+                      <th className="dr">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {c.linii.map((l, i) => (
+                      <tr key={i}>
+                        <td>{l.nume}</td>
+                        <td className="dr">
+                          {nf3.format(l.cantitate)} {l.um}
+                        </td>
+                        <td className="dr">
+                          {l.aproximativ && l.cost !== null ? '~' : ''}
+                          {lei(l.cost)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="total">
+                      <td>
+                        Subtotal
+                        {c.cantitatiPeUm.length > 0 && (
+                          <> ({c.cantitatiPeUm.map(([um, q]) => `${nf3.format(q)} ${um}`).join(' + ')})</>
+                        )}
+                      </td>
+                      <td className="dr" />
+                      <td className="dr">
+                        {c.aproximativ && c.subtotalCost !== null ? '~' : ''}
+                        {lei(c.subtotalCost)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+              {c.nota && (
+                <p className="mic" style={{ margin: '4px 2px' }}>
+                  {c.nota}
+                </p>
+              )}
+            </div>
+          ))}
+
+          <div className="lst-bloc">
+            <div className="lst-bloc-titlu">Total general (parcela {context.parcela})</div>
             <table>
-              <thead>
-                <tr>
-                  <th>Produs</th>
-                  <th className="dr">Cantitate</th>
-                  <th className="dr">Cost</th>
-                </tr>
-              </thead>
               <tbody>
-                {rezultat.linii.map((l, i) => (
-                  <tr key={i}>
-                    <td>{l.nume}</td>
-                    <td className="dr">
-                      {nf3.format(l.cantitate)} {l.um}
-                    </td>
-                    <td className="dr">
-                      {l.aproximativ && l.cost !== null ? '~' : ''}
-                      {lei(l.cost)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
                 <tr className="total">
-                  <td>
-                    TOTAL
-                    {totalCantitatePeUm.length > 0 && (
-                      <> ({totalCantitatePeUm.map(([um, c]) => `${nf3.format(c)} ${um}`).join(' + ')})</>
-                    )}
-                  </td>
-                  <td className="dr" />
+                  <td>Cost total consumuri {textLuna(context.luna)}</td>
                   <td className="dr">
-                    {rezultat.costAproximativ && rezultat.totalCost !== null ? '~' : ''}
+                    {rezultat.totalAproximativ && rezultat.totalCost !== null ? '~' : ''}
                     {lei(rezultat.totalCost)}
                   </td>
                 </tr>
-              </tfoot>
+              </tbody>
             </table>
-          )}
-
-          <div className="mic">
-            {rezultat.tip === 'motorina' && (
-              <>
-                Ore lucrate pe parcelă (confirmate): <strong>{rezultat.ore ?? 0} h</strong>.{' '}
-                {rezultat.pretUnitar !== null
-                  ? `Preț motorină folosit: ${nf2.format(rezultat.pretUnitar)} lei/L (media ponderată a achizițiilor fermei).`
-                  : 'Fără preț de achiziție pentru fermă — costul nu poate fi calculat, apare doar cantitatea.'}
-                {rezultat.neconfirmatInfo ? ` ${rezultat.neconfirmatInfo}` : ''}
-              </>
-            )}
-            {rezultat.tip !== 'motorina' && rezultat.costAproximativ && (
-              <>Liniile marcate cu „~" au cel puțin un consum fără preț fixat la momentul aplicării — s-a folosit prețul curent al articolului (sau lipsește).</>
-            )}
+            <p className="mic">
+              Ore utilaje pe parcelă (sesiuni confirmate): <strong>{rezultat.oreMotorina} h</strong>. Costurile cu „~" folosesc
+              prețul curent al articolului (consumul n-avea preț fixat la aplicare).
+            </p>
           </div>
         </section>
       )}

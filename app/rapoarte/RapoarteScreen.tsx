@@ -244,7 +244,7 @@ export default function RapoarteScreen() {
         {raportActiv === 'consum' && (
           <>
             <p style={{ color: '#666', marginTop: 0 }}>
-              Pentru o parcelă, un interval și un tip de consum (motorină, substanțe solide/lichide, semințe), cât s-a consumat — cu defalcare pe produs și cost.
+              Pentru o parcelă și o lună, toate consumurile din acea lună (motorină, substanțe solide/lichide/bucată, semințe) — defalcate pe produs, cu cost și total.
             </p>
             <RaportConsumParcela />
           </>
